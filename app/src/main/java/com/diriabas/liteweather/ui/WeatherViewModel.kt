@@ -9,6 +9,8 @@ import com.diriabas.liteweather.domain.City
 import com.diriabas.liteweather.domain.CurrentWeather
 import com.diriabas.liteweather.domain.DailyPoint
 import com.diriabas.liteweather.domain.HourlyPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +26,7 @@ data class WeatherUiState(
     val daily: List<DailyPoint> = emptyList(),
     val results: List<City> = emptyList(),
     val loading: Boolean = false,
+    val refreshing: Boolean = false,
     val error: String? = null,
 )
 
@@ -31,6 +34,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     private val store = CityStore(application)
     private val _state = MutableStateFlow(WeatherUiState(city = store.load() ?: DEFAULT_CITY))
     val state: StateFlow<WeatherUiState> = _state.asStateFlow()
+    private var forecastJob: Job? = null
 
     init {
         load(_state.value.city)
@@ -45,6 +49,8 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                 _state.update {
                     it.copy(results = found, error = if (found.isEmpty()) "Ничего не найдено" else null)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(error = "Ошибка поиска") }
             }
@@ -57,9 +63,20 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         load(city)
     }
 
-    private fun load(city: City) {
-        viewModelScope.launch {
-            _state.update { it.copy(city = city, loading = true, error = null) }
+    fun refresh() {
+        if (forecastJob?.isActive == true) return
+        load(_state.value.city, manualRefresh = true)
+    }
+
+    private fun load(city: City, manualRefresh: Boolean = false) {
+        forecastJob?.cancel()
+        _state.update { previous ->
+            val next = if (previous.city == city) previous else previous.copy(
+                city = city, current = null, hourly = emptyList(), daily = emptyList(),
+            )
+            next.copy(loading = !manualRefresh, refreshing = manualRefresh, error = null)
+        }
+        forecastJob = viewModelScope.launch {
             try {
                 val r = Network.weather.forecast(city.latitude, city.longitude)
                 val nowHour = r.current.time.take(13)
@@ -85,10 +102,19 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                         hourly = hourly,
                         daily = daily,
                         loading = false,
+                        refreshing = false,
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, error = "Не удалось загрузить погоду") }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        refreshing = false,
+                        error = if (manualRefresh) "Не удалось обновить погоду" else "Не удалось загрузить погоду",
+                    )
+                }
             }
         }
     }
