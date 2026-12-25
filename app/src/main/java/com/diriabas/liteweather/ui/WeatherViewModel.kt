@@ -1,0 +1,79 @@
+package com.diriabas.liteweather.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.diriabas.liteweather.data.Network
+import com.diriabas.liteweather.domain.City
+import com.diriabas.liteweather.domain.CurrentWeather
+import com.diriabas.liteweather.domain.HourlyPoint
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class WeatherUiState(
+    val city: City = City("Amsterdam", "Нидерланды", 52.37, 4.89),
+    val current: CurrentWeather? = null,
+    val hourly: List<HourlyPoint> = emptyList(),
+    val results: List<City> = emptyList(),
+    val loading: Boolean = false,
+    val error: String? = null,
+)
+
+class WeatherViewModel : ViewModel() {
+    private val _state = MutableStateFlow(WeatherUiState())
+    val state: StateFlow<WeatherUiState> = _state.asStateFlow()
+
+    init {
+        load(_state.value.city)
+    }
+
+    fun search(query: String) {
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val found = Network.geocoding.search(query.trim()).results
+                    .map { City(it.name, it.country, it.latitude, it.longitude) }
+                _state.update {
+                    it.copy(results = found, error = if (found.isEmpty()) "Ничего не найдено" else null)
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(error = "Ошибка поиска") }
+            }
+        }
+    }
+
+    fun select(city: City) {
+        _state.update { it.copy(results = emptyList()) }
+        load(city)
+    }
+
+    private fun load(city: City) {
+        viewModelScope.launch {
+            _state.update { it.copy(city = city, loading = true, error = null) }
+            try {
+                val r = Network.weather.forecast(city.latitude, city.longitude)
+                val nowHour = r.current.time.take(13)
+                val hourly = r.hourly.time.indices
+                    .filter { r.hourly.time[it].take(13) >= nowHour }
+                    .take(24)
+                    .map { HourlyPoint(r.hourly.time[it], r.hourly.temperature[it], r.hourly.weatherCode[it]) }
+                _state.update {
+                    it.copy(
+                        current = CurrentWeather(
+                            temperature = r.current.temperature,
+                            apparent = r.current.apparent,
+                            windSpeed = r.current.windSpeed,
+                            weatherCode = r.current.weatherCode,
+                        ),
+                        hourly = hourly,
+                        loading = false,
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update { it.copy(loading = false, error = "Не удалось загрузить погоду") }
+            }
+        }
+    }
+}
