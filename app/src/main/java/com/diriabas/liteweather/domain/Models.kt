@@ -13,11 +13,21 @@ data class CurrentWeather(
     val windSpeed: Double,
     val weatherCode: Int,
     val isDay: Boolean = true,
+    val time: String = "",
+    val sunrise: String = "",
+    val sunset: String = "",
 )
 
 data class HourlyPoint(
     val time: String,
     val temperature: Double,
+    val weatherCode: Int,
+)
+
+data class DailyPoint(
+    val date: String,
+    val min: Double,
+    val max: Double,
     val weatherCode: Int,
 )
 

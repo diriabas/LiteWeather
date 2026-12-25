@@ -47,7 +47,16 @@ import com.diriabas.liteweather.ui.season.SeasonBackground
 import com.diriabas.liteweather.ui.season.effectFor
 import com.diriabas.liteweather.ui.season.seasonFor
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.roundToInt
+
+private fun dayLabel(date: LocalDate, today: LocalDate, ru: Locale): String = when (date) {
+    today -> "Сегодня"
+    today.plusDays(1) -> "Завтра"
+    else -> date.dayOfWeek.getDisplayName(TextStyle.FULL, ru).replaceFirstChar { it.uppercase() }
+}
 
 @Composable
 fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
@@ -64,6 +73,16 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val effect = effectFor(state.current?.weatherCode)
     val isDay = state.current?.isDay ?: true
 
+    val ru = remember { Locale.forLanguageTag("ru") }
+    val timeStr = state.current?.time.orEmpty()
+    val today = remember(timeStr) {
+        runCatching { LocalDate.parse(timeStr.take(10)) }.getOrElse { LocalDate.now() }
+    }
+    val dateText = remember(today) {
+        today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", ru)).replaceFirstChar { it.uppercase() }
+    }
+    val shortFmt = remember { DateTimeFormatter.ofPattern("d MMMM", ru) }
+
     val dim = dark || !isDay
     val contentColor = if (dim) Color.White else Color(0xFF0B1B26)
     val panelColor = if (dim) Color.Black.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.55f)
@@ -77,6 +96,9 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
             isDay = isDay,
             dark = dark,
             modifier = Modifier.fillMaxSize(),
+            localTime = timeStr,
+            sunrise = state.current?.sunrise.orEmpty(),
+            sunset = state.current?.sunset.orEmpty(),
         )
 
         CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -146,9 +168,13 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                             .padding(16.dp),
                     ) {
                         Text(state.city.name, style = MaterialTheme.typography.headlineMedium)
+                        Text(dateText, style = MaterialTheme.typography.titleMedium)
                         Text("${w.temperature.roundToInt()}°", style = MaterialTheme.typography.displayLarge)
                         Text("${WeatherCodes.emoji(w.weatherCode)} ${WeatherCodes.describe(w.weatherCode)}")
                         Text("Ощущается как ${w.apparent.roundToInt()}° · Ветер ${w.windSpeed.roundToInt()} км/ч")
+                        if (w.sunrise.length >= 16 && w.sunset.length >= 16) {
+                            Text("Восход ${w.sunrise.takeLast(5)} · Закат ${w.sunset.takeLast(5)}")
+                        }
                     }
                 }
 
@@ -169,6 +195,34 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                                     Text(WeatherCodes.emoji(h.weatherCode))
                                     Text("${h.temperature.roundToInt()}°")
                                 }
+                            }
+                        }
+                    }
+                }
+
+                if (state.daily.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(panelColor, panelShape)
+                            .padding(16.dp),
+                    ) {
+                        Text("Прогноз на неделю", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
+                        state.daily.forEach { d ->
+                            val date = runCatching { LocalDate.parse(d.date) }.getOrNull()
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(if (date != null) dayLabel(date, today, ru) else d.date)
+                                    if (date != null) {
+                                        Text(date.format(shortFmt), style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                                Text(WeatherCodes.emoji(d.weatherCode), modifier = Modifier.padding(horizontal = 12.dp))
+                                Text("${d.min.roundToInt()}° / ${d.max.roundToInt()}°")
                             }
                         }
                     }

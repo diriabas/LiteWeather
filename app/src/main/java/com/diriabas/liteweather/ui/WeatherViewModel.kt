@@ -7,6 +7,7 @@ import com.diriabas.liteweather.data.CityStore
 import com.diriabas.liteweather.data.Network
 import com.diriabas.liteweather.domain.City
 import com.diriabas.liteweather.domain.CurrentWeather
+import com.diriabas.liteweather.domain.DailyPoint
 import com.diriabas.liteweather.domain.HourlyPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +21,7 @@ data class WeatherUiState(
     val city: City = DEFAULT_CITY,
     val current: CurrentWeather? = null,
     val hourly: List<HourlyPoint> = emptyList(),
+    val daily: List<DailyPoint> = emptyList(),
     val results: List<City> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
@@ -65,6 +67,9 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                     .filter { r.hourly.time[it].take(13) >= nowHour }
                     .take(24)
                     .map { HourlyPoint(r.hourly.time[it], r.hourly.temperature[it], r.hourly.weatherCode[it]) }
+                val daily = r.daily.time.indices.map {
+                    DailyPoint(r.daily.time[it], r.daily.min[it], r.daily.max[it], r.daily.weatherCode[it])
+                }
                 _state.update {
                     it.copy(
                         current = CurrentWeather(
@@ -73,8 +78,12 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                             windSpeed = r.current.windSpeed,
                             weatherCode = r.current.weatherCode,
                             isDay = r.current.isDay == 1,
+                            time = r.current.time,
+                            sunrise = r.daily.sunrise.getOrElse(0) { "" },
+                            sunset = r.daily.sunset.getOrElse(0) { "" },
                         ),
                         hourly = hourly,
+                        daily = daily,
                         loading = false,
                     )
                 }

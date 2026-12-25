@@ -10,7 +10,7 @@ import retrofit2.http.GET
 import retrofit2.http.Query
 
 @Serializable
-data class ForecastResponse(val current: CurrentDto, val hourly: HourlyDto)
+data class ForecastResponse(val current: CurrentDto, val hourly: HourlyDto, val daily: DailyDto)
 
 @Serializable
 data class CurrentDto(
@@ -27,6 +27,16 @@ data class HourlyDto(
     val time: List<String>,
     @SerialName("temperature_2m") val temperature: List<Double>,
     @SerialName("weather_code") val weatherCode: List<Int>,
+)
+
+@Serializable
+data class DailyDto(
+    val time: List<String>,
+    @SerialName("weather_code") val weatherCode: List<Int>,
+    @SerialName("temperature_2m_max") val max: List<Double>,
+    @SerialName("temperature_2m_min") val min: List<Double>,
+    val sunrise: List<String> = emptyList(),
+    val sunset: List<String> = emptyList(),
 )
 
 @Serializable
@@ -47,7 +57,8 @@ interface WeatherApi {
         @Query("longitude") longitude: Double,
         @Query("current") current: String = "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day",
         @Query("hourly") hourly: String = "temperature_2m,weather_code",
-        @Query("forecast_days") days: Int = 2,
+        @Query("daily") daily: String = "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset",
+        @Query("forecast_days") days: Int = 7,
         @Query("timezone") timezone: String = "auto",
     ): ForecastResponse
 }
