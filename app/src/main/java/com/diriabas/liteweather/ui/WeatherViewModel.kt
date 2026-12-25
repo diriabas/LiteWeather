@@ -1,7 +1,9 @@
 package com.diriabas.liteweather.ui
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.diriabas.liteweather.data.CityStore
 import com.diriabas.liteweather.data.Network
 import com.diriabas.liteweather.domain.City
 import com.diriabas.liteweather.domain.CurrentWeather
@@ -12,8 +14,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+val DEFAULT_CITY = City("Amsterdam", "Нидерланды", 52.37, 4.89)
+
 data class WeatherUiState(
-    val city: City = City("Amsterdam", "Нидерланды", 52.37, 4.89),
+    val city: City = DEFAULT_CITY,
     val current: CurrentWeather? = null,
     val hourly: List<HourlyPoint> = emptyList(),
     val results: List<City> = emptyList(),
@@ -21,8 +25,9 @@ data class WeatherUiState(
     val error: String? = null,
 )
 
-class WeatherViewModel : ViewModel() {
-    private val _state = MutableStateFlow(WeatherUiState())
+class WeatherViewModel(application: Application) : AndroidViewModel(application) {
+    private val store = CityStore(application)
+    private val _state = MutableStateFlow(WeatherUiState(city = store.load() ?: DEFAULT_CITY))
     val state: StateFlow<WeatherUiState> = _state.asStateFlow()
 
     init {
@@ -45,6 +50,7 @@ class WeatherViewModel : ViewModel() {
     }
 
     fun select(city: City) {
+        store.save(city)
         _state.update { it.copy(results = emptyList()) }
         load(city)
     }
@@ -66,6 +72,7 @@ class WeatherViewModel : ViewModel() {
                             apparent = r.current.apparent,
                             windSpeed = r.current.windSpeed,
                             weatherCode = r.current.weatherCode,
+                            isDay = r.current.isDay == 1,
                         ),
                         hourly = hourly,
                         loading = false,

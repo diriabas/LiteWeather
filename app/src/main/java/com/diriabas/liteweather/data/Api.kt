@@ -19,6 +19,7 @@ data class CurrentDto(
     @SerialName("apparent_temperature") val apparent: Double,
     @SerialName("weather_code") val weatherCode: Int,
     @SerialName("wind_speed_10m") val windSpeed: Double,
+    @SerialName("is_day") val isDay: Int = 1,
 )
 
 @Serializable
@@ -44,7 +45,7 @@ interface WeatherApi {
     suspend fun forecast(
         @Query("latitude") latitude: Double,
         @Query("longitude") longitude: Double,
-        @Query("current") current: String = "temperature_2m,apparent_temperature,weather_code,wind_speed_10m",
+        @Query("current") current: String = "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day",
         @Query("hourly") hourly: String = "temperature_2m,weather_code",
         @Query("forecast_days") days: Int = 2,
         @Query("timezone") timezone: String = "auto",

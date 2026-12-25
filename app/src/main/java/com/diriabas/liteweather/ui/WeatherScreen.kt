@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -44,13 +45,21 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     val dark = isSystemInDarkTheme()
+    val context = LocalContext.current
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull()
+            .orEmpty()
+    }
     val season = remember(state.city.latitude) { seasonFor(LocalDate.now(), state.city.latitude) }
     val effect = effectFor(state.current?.weatherCode)
+    val isDay = state.current?.isDay ?: true
 
     Box(modifier = Modifier.fillMaxSize()) {
         SeasonBackground(
             season = season,
             effect = effect,
+            isDay = isDay,
             dark = dark,
             modifier = Modifier.fillMaxSize(),
         )
@@ -111,6 +120,12 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     }
                 }
             }
+
+            Text(
+                text = "v$version",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+            )
         }
     }
 }

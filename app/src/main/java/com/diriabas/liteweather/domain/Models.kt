@@ -12,6 +12,7 @@ data class CurrentWeather(
     val apparent: Double,
     val windSpeed: Double,
     val weatherCode: Int,
+    val isDay: Boolean = true,
 )
 
 data class HourlyPoint(
