@@ -1,6 +1,8 @@
 package com.diriabas.liteweather.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,13 +18,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,14 +37,18 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -62,6 +72,9 @@ private fun dayLabel(date: LocalDate, today: LocalDate, ru: Locale): String = wh
 fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var weekOpen by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val version = remember {
@@ -89,6 +102,10 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val errorColor = if (dim) Color(0xFFFF8A80) else Color(0xFFB00020)
     val panelShape = RoundedCornerShape(20.dp)
 
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) focusRequester.requestFocus()
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         SeasonBackground(
             season = season,
@@ -110,30 +127,52 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        modifier = Modifier.weight(1f),
-                        label = { Text("Город") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = contentColor,
-                            unfocusedTextColor = contentColor,
-                            focusedBorderColor = contentColor,
-                            unfocusedBorderColor = contentColor.copy(alpha = 0.7f),
-                            focusedLabelColor = contentColor,
-                            unfocusedLabelColor = contentColor.copy(alpha = 0.85f),
-                            cursorColor = contentColor,
-                            focusedContainerColor = panelColor,
-                            unfocusedContainerColor = panelColor,
-                        ),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Button(onClick = { vm.search(query) }) { Text("Найти") }
+                if (searchOpen) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                            label = { Text("Город") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { vm.search(query) }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = contentColor,
+                                unfocusedTextColor = contentColor,
+                                focusedBorderColor = contentColor,
+                                unfocusedBorderColor = contentColor.copy(alpha = 0.7f),
+                                focusedLabelColor = contentColor,
+                                unfocusedLabelColor = contentColor.copy(alpha = 0.85f),
+                                cursorColor = contentColor,
+                                focusedContainerColor = panelColor,
+                                unfocusedContainerColor = panelColor,
+                            ),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { vm.search(query) }) { Text("Найти") }
+                        IconButton(onClick = {
+                            searchOpen = false
+                            query = ""
+                        }) {
+                            Text("✕", color = contentColor)
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        IconButton(
+                            onClick = { searchOpen = true },
+                            modifier = Modifier.background(panelColor, CircleShape),
+                        ) {
+                            Text("🔍")
+                        }
+                    }
                 }
 
-                if (state.results.isNotEmpty()) {
+                if (searchOpen && state.results.isNotEmpty()) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -142,7 +181,11 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     ) {
                         state.results.forEach { city ->
                             TextButton(
-                                onClick = { vm.select(city) },
+                                onClick = {
+                                    vm.select(city)
+                                    searchOpen = false
+                                    query = ""
+                                },
                                 colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
                             ) {
                                 Text(listOfNotNull(city.name, city.country).joinToString(", "))
@@ -205,24 +248,35 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(panelColor, panelShape)
+                            .animateContentSize()
+                            .clickable { weekOpen = !weekOpen }
                             .padding(16.dp),
                     ) {
-                        Text("Прогноз на неделю", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(8.dp))
-                        state.daily.forEach { d ->
-                            val date = runCatching { LocalDate.parse(d.date) }.getOrNull()
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(if (date != null) dayLabel(date, today, ru) else d.date)
-                                    if (date != null) {
-                                        Text(date.format(shortFmt), style = MaterialTheme.typography.labelMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Прогноз на неделю",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(if (weekOpen) "▲" else "▼")
+                        }
+                        if (weekOpen) {
+                            Spacer(Modifier.height(8.dp))
+                            state.daily.forEach { d ->
+                                val date = runCatching { LocalDate.parse(d.date) }.getOrNull()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(if (date != null) dayLabel(date, today, ru) else d.date)
+                                        if (date != null) {
+                                            Text(date.format(shortFmt), style = MaterialTheme.typography.labelMedium)
+                                        }
                                     }
+                                    Text(WeatherCodes.emoji(d.weatherCode), modifier = Modifier.padding(horizontal = 12.dp))
+                                    Text("${d.min.roundToInt()}° / ${d.max.roundToInt()}°")
                                 }
-                                Text(WeatherCodes.emoji(d.weatherCode), modifier = Modifier.padding(horizontal = 12.dp))
-                                Text("${d.min.roundToInt()}° / ${d.max.roundToInt()}°")
                             }
                         }
                     }
