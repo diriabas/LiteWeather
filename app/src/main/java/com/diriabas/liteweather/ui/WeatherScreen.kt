@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,7 +29,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -121,7 +121,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                         state.results.forEach { city ->
                             TextButton(
                                 onClick = { vm.select(city) },
-                                colors = TextButtonDefaults.textButtonColors(contentColor = contentColor),
+                                colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
                             ) {
                                 Text(listOfNotNull(city.name, city.country).joinToString(", "))
                             }
