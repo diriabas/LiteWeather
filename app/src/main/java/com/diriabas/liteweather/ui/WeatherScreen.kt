@@ -1,15 +1,10 @@
 package com.diriabas.liteweather.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -26,16 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -66,47 +56,6 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val focusRequester = remember { FocusRequester() }
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
-    val density = LocalDensity.current
-    val microPullPx = with(density) { 8.dp.toPx() }
-    val refreshPullPx = with(density) { 120.dp.toPx() }
-    val pullConnection = remember(microPullPx, refreshPullPx) {
-        object : NestedScrollConnection {
-            var pulled = 0f
-            var fired = false
-            var undone = false
-
-            private fun reset() {
-                pulled = 0f
-                fired = false
-                undone = false
-            }
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 0f) {
-                    pulled += available.y
-                    if (!fired && pulled >= microPullPx) {
-                        fired = true
-                        iconsHidden.value = !iconsHidden.value
-                    }
-                    if (fired && !undone && pulled >= refreshPullPx) {
-                        undone = true
-                        iconsHidden.value = !iconsHidden.value
-                    }
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                reset()
-                return Velocity.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                reset()
-                return Velocity.Zero
-            }
-        }
-    }
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
             .getOrNull().orEmpty()
@@ -169,7 +118,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     0.dp
                 }
                 Column(
-                    modifier = Modifier.fillMaxSize().nestedScroll(pullConnection).verticalScroll(scroll)
+                    modifier = Modifier.fillMaxSize().verticalScroll(scroll)
                         .heightIn(min = scrollContentMinHeight).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing),
                 ) {
@@ -199,27 +148,21 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                                 Text("✕", color = contentColor)
                             }
                         }
-                    } else {
-                        AnimatedVisibility(
-                            visible = !iconsHidden.value,
-                            enter = expandVertically(tween(120)) + fadeIn(tween(120)),
-                            exit = shrinkVertically(tween(120)) + fadeOut(tween(120)),
+                    } else if (!iconsHidden.value) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                IconButton(
-                                    onClick = { themeOpen = !themeOpen },
-                                    modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
-                                ) { Text("🎨") }
-                                Spacer(Modifier.width(8.dp))
-                                IconButton(
-                                    onClick = { searchOpen = true; themeOpen = false },
-                                    modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
-                                ) { Text("🔍") }
-                            }
+                            IconButton(
+                                onClick = { themeOpen = !themeOpen },
+                                modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
+                            ) { Text("🎨") }
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(
+                                onClick = { searchOpen = true; themeOpen = false },
+                                modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
+                            ) { Text("🔍") }
                         }
                     }
 
@@ -331,6 +274,38 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     }
                     Spacer(Modifier.height(48.dp))
                 }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .systemBarsPadding()
+                    .fillMaxHeight()
+                    .width(36.dp)
+                    .pointerInput(Unit) {
+                        var total = 0f
+                        var fired = false
+                        val threshold = 40.dp.toPx()
+                        detectVerticalDragGestures(
+                            onDragStart = { total = 0f; fired = false },
+                            onDragEnd = { total = 0f; fired = false },
+                            onDragCancel = { total = 0f; fired = false },
+                            onVerticalDrag = { change, dy ->
+                                change.consume()
+                                total += dy
+                                if (!fired && total >= threshold) {
+                                    fired = true
+                                    iconsHidden.value = !iconsHidden.value
+                                    themeOpen = false
+                                }
+                            },
+                        )
+                    },
+            ) {
+                Box(
+                    Modifier.align(Alignment.Center).width(3.dp).height(48.dp)
+                        .background(contentColor.copy(alpha = 0.25f), CircleShape),
+                )
             }
 
             Text(
