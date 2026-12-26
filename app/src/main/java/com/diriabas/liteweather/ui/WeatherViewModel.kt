@@ -11,7 +11,7 @@ import com.diriabas.liteweather.domain.City
 import com.diriabas.liteweather.domain.CurrentWeather
 import com.diriabas.liteweather.domain.DailyPoint
 import com.diriabas.liteweather.domain.HourlyPoint
-import com.diriabas.liteweather.widget.WeatherWidgetProvider
+import com.diriabas.liteweather.widget.WidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -67,7 +67,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
     fun setTheme(theme: AppTheme) {
         themeStore.save(theme.key)
         _state.update { it.copy(theme = theme) }
-        WeatherWidgetProvider.requestUpdate(getApplication())
+        WidgetUpdater.requestUpdate(getApplication())
     }
 
     fun search(query: String) {
@@ -90,7 +90,7 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         store.save(city)
         _state.update { it.copy(results = emptyList()) }
         load(city)
-        WeatherWidgetProvider.requestUpdate(getApplication())
+        WidgetUpdater.requestUpdate(getApplication())
     }
 
     fun refresh() {

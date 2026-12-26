@@ -21,13 +21,74 @@
 
         <receiver
             android:name=".widget.WeatherWidgetProvider"
-            android:exported="true">
+            android:exported="true"
+            android:label="Погода">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/weather_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WeatherWidgetSmall"
+            android:exported="true"
+            android:label="Погода · малый">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_info_small" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WeatherWidgetLarge"
+            android:exported="true"
+            android:label="Погода · большой">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_info_large" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WeatherWidgetTransparent"
+            android:exported="true"
+            android:label="Погода · прозрачный">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_info_transparent" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WeatherWidgetSmallTransparent"
+            android:exported="true"
+            android:label="Погода · малый прозрачный">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_info_small_transparent" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.WeatherWidgetLargeTransparent"
+            android:exported="true"
+            android:label="Погода · большой прозрачный">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/weather_widget_info_large_transparent" />
         </receiver>
     </application>
 
