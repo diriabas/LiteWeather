@@ -1,6 +1,11 @@
 package com.diriabas.liteweather.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -19,10 +24,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,9 +60,35 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     var searchOpen by remember { mutableStateOf(false) }
     var themeOpen by remember { mutableStateOf(false) }
     var weekOpen by remember { mutableStateOf(false) }
+    val iconsHidden = remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val smallPullPx = with(density) { 12.dp.toPx() }
+    val refreshPullPx = with(density) { 120.dp.toPx() }
+    val pullConnection = remember(smallPullPx, refreshPullPx) {
+        object : NestedScrollConnection {
+            var pulled = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f) pulled += available.y
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                val p = pulled
+                pulled = 0f
+                if (p in smallPullPx..refreshPullPx) iconsHidden.value = !iconsHidden.value
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                pulled = 0f
+                return Velocity.Zero
+            }
+        }
+    }
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
             .getOrNull().orEmpty()
@@ -99,7 +136,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     0.dp
                 }
                 Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(scroll)
+                    modifier = Modifier.fillMaxSize().nestedScroll(pullConnection).verticalScroll(scroll)
                         .heightIn(min = scrollContentMinHeight).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing),
                 ) {
@@ -130,24 +167,30 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                             }
                         }
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
+                        AnimatedVisibility(
+                            visible = !iconsHidden.value,
+                            enter = expandVertically() + fadeIn(),
+                            exit = shrinkVertically() + fadeOut(),
                         ) {
-                            IconButton(
-                                onClick = { themeOpen = !themeOpen },
-                                modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
-                            ) { Text("🎨") }
-                            Spacer(Modifier.width(8.dp))
-                            IconButton(
-                                onClick = { searchOpen = true; themeOpen = false },
-                                modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
-                            ) { Text("🔍") }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(
+                                    onClick = { themeOpen = !themeOpen },
+                                    modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
+                                ) { Text("🎨") }
+                                Spacer(Modifier.width(8.dp))
+                                IconButton(
+                                    onClick = { searchOpen = true; themeOpen = false },
+                                    modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
+                                ) { Text("🔍") }
+                            }
                         }
                     }
 
-                    if (themeOpen && !searchOpen) {
+                    if (themeOpen && !searchOpen && !iconsHidden.value) {
                         Column(Modifier.fillMaxWidth().background(panelColor, panelShape).padding(8.dp)) {
                             AppTheme.entries.forEach { t ->
                                 Row(

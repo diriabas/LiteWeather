@@ -289,7 +289,7 @@ fun SeasonBackground(
                     Color(0xFFCFE0FF).copy(alpha = 0.22f * moonVis),
                 )
             }
-            if (calm) drawSeason(season, seasonal, t, dayF < 0.5f)
+            if (calm && season != Season.WINTER) drawSeason(season, seasonal, t, dayF < 0.5f)
         }
 
         if (moonVis > 0.02f) {
