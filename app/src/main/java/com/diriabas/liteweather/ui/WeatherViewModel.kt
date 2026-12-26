@@ -3,8 +3,10 @@ package com.diriabas.liteweather.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.diriabas.liteweather.data.CitySearch
 import com.diriabas.liteweather.data.CityStore
 import com.diriabas.liteweather.data.Network
+import com.diriabas.liteweather.data.ThemeStore
 import com.diriabas.liteweather.domain.City
 import com.diriabas.liteweather.domain.CurrentWeather
 import com.diriabas.liteweather.domain.DailyPoint
@@ -28,11 +30,18 @@ data class WeatherUiState(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val error: String? = null,
+    val theme: AppTheme = AppTheme.AUTO,
 )
 
 class WeatherViewModel(application: Application) : AndroidViewModel(application) {
     private val store = CityStore(application)
-    private val _state = MutableStateFlow(WeatherUiState(city = store.load() ?: DEFAULT_CITY))
+    private val themeStore = ThemeStore(application)
+    private val _state = MutableStateFlow(
+        WeatherUiState(
+            city = store.load() ?: DEFAULT_CITY,
+            theme = AppTheme.fromKey(themeStore.load()),
+        ),
+    )
     val state: StateFlow<WeatherUiState> = _state.asStateFlow()
     private var forecastJob: Job? = null
 
@@ -40,12 +49,16 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         load(_state.value.city)
     }
 
+    fun setTheme(theme: AppTheme) {
+        themeStore.save(theme.key)
+        _state.update { it.copy(theme = theme) }
+    }
+
     fun search(query: String) {
         if (query.isBlank()) return
         viewModelScope.launch {
             try {
-                val found = Network.geocoding.search(query.trim()).results
-                    .map { City(it.name, it.country, it.latitude, it.longitude) }
+                val found = CitySearch.search(Network.geocoding, query)
                 _state.update {
                     it.copy(results = found, error = if (found.isEmpty()) "Ничего не найдено" else null)
                 }

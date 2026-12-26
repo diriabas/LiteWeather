@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
@@ -46,6 +47,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
+    var themeOpen by remember { mutableStateOf(false) }
     var weekOpen by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val dark = isSystemInDarkTheme()
@@ -57,6 +59,8 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val season = remember(state.city.latitude) { seasonFor(LocalDate.now(), state.city.latitude) }
     val effect = effectFor(state.current?.weatherCode)
     val isDay = state.current?.isDay ?: true
+    val theme = state.theme
+    val themed = theme != AppTheme.AUTO
     val ru = remember { Locale.forLanguageTag("ru") }
     val timeStr = state.current?.time.orEmpty()
     val today = remember(timeStr) {
@@ -66,7 +70,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
         today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", ru)).replaceFirstChar { it.uppercase() }
     }
     val shortFmt = remember { DateTimeFormatter.ofPattern("d MMMM", ru) }
-    val dim = dark || !isDay
+    val dim = if (themed) theme.lightText else (dark || !isDay)
     val contentColor = if (dim) Color.White else Color(0xFF0B1B26)
     val panelColor = if (dim) Color.Black.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.55f)
     val errorColor = if (dim) Color(0xFFFF8A80) else Color(0xFFB00020)
@@ -84,6 +88,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
             season = season, effect = effect, isDay = isDay, dark = dark,
             modifier = Modifier.fillMaxSize(), localTime = timeStr,
             sunrise = state.current?.sunrise.orEmpty(), sunset = state.current?.sunset.orEmpty(),
+            skyTop = theme.top, skyBottom = theme.bottom, skyDark = theme.lightText,
         )
 
         CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -104,7 +109,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                                 value = query,
                                 onValueChange = { query = it },
                                 modifier = Modifier.weight(1f).focusRequester(focusRequester),
-                                label = { Text("Город") },
+                                label = { Text("Город, область") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { vm.search(query) }),
@@ -125,11 +130,45 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                             }
                         }
                     } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             IconButton(
-                                onClick = { searchOpen = true },
+                                onClick = { themeOpen = !themeOpen },
+                                modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
+                            ) { Text("🎨") }
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(
+                                onClick = { searchOpen = true; themeOpen = false },
                                 modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
                             ) { Text("🔍") }
+                        }
+                    }
+
+                    if (themeOpen && !searchOpen) {
+                        Column(Modifier.fillMaxWidth().background(panelColor, panelShape).padding(8.dp)) {
+                            AppTheme.entries.forEach { t ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clickable { vm.setTheme(t); themeOpen = false }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        Modifier.size(24.dp).background(
+                                            Brush.verticalGradient(
+                                                listOf(t.top ?: Color(0xFF4FC3F7), t.bottom ?: Color(0xFF12264A)),
+                                            ),
+                                            CircleShape,
+                                        ),
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(t.title, modifier = Modifier.weight(1f))
+                                    if (t == theme) Text("✓")
+                                }
+                            }
                         }
                     }
 
@@ -139,7 +178,12 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                                 TextButton(
                                     onClick = { vm.select(city); searchOpen = false; query = "" },
                                     colors = ButtonDefaults.textButtonColors(contentColor = contentColor),
-                                ) { Text(listOfNotNull(city.name, city.country).joinToString(", ")) }
+                                ) {
+                                    Text(
+                                        listOfNotNull(city.name, city.region, city.country)
+                                            .distinct().joinToString(", "),
+                                    )
+                                }
                             }
                         }
                     }
@@ -152,6 +196,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     state.current?.let { w ->
                         Column(Modifier.fillMaxWidth().background(panelColor, panelShape).padding(16.dp)) {
                             Text(state.city.name, style = MaterialTheme.typography.headlineMedium)
+                            state.city.region?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
                             Text(dateText, style = MaterialTheme.typography.titleMedium)
                             Text("${w.temperature.roundToInt()}°", style = MaterialTheme.typography.displayLarge)
                             Text("${WeatherCodes.emoji(w.weatherCode)} ${WeatherCodes.describe(w.weatherCode)}")

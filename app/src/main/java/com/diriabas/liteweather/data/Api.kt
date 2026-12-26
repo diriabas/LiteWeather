@@ -44,10 +44,15 @@ data class GeocodingResponse(val results: List<GeoDto> = emptyList())
 
 @Serializable
 data class GeoDto(
+    val id: Long = 0,
     val name: String,
     val country: String? = null,
     val latitude: Double,
     val longitude: Double,
+    val admin1: String? = null,
+    val admin2: String? = null,
+    val admin3: String? = null,
+    val population: Long? = null,
 )
 
 interface WeatherApi {

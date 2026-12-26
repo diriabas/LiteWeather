@@ -157,6 +157,9 @@ fun SeasonBackground(
     localTime: String = "",
     sunrise: String = "",
     sunset: String = "",
+    skyTop: Color? = null,
+    skyBottom: Color? = null,
+    skyDark: Boolean = false,
 ) {
     val context = LocalContext.current
     val animate = remember {
@@ -175,6 +178,7 @@ fun SeasonBackground(
         }
     }
 
+    val themed = skyTop != null && skyBottom != null
     val minutes = minutesOf(localTime, if (isDay) 720 else 0)
     val rise = minutesOf(sunrise, 360)
     val set = minutesOf(sunset, 1080)
@@ -183,14 +187,19 @@ fun SeasonBackground(
             .getOrElse { LocalDate.now().toEpochDay() }
     }
 
-    val x = min(minutes - rise, set - minutes).toFloat()
+    val x = if (themed) {
+        if (skyDark) -100f else 100f
+    } else {
+        min(minutes - rise, set - minutes).toFloat()
+    }
     val g = overcast(effect)
     val dayF = ((x + 40f) / 100f).coerceIn(0f, 1f)
     val twF = (1f - abs(x - 10f) / 50f).coerceIn(0f, 1f)
 
-    val (top0, bottom0) = skyPair(x)
-    var top = lerp(top0, desaturate(top0), g)
-    var bottom = lerp(bottom0, desaturate(bottom0), g)
+    val (top0, bottom0) = if (skyTop != null && skyBottom != null) skyTop to skyBottom else skyPair(x)
+    val gs = if (themed) g * 0.5f else g
+    var top = lerp(top0, desaturate(top0), gs)
+    var bottom = lerp(bottom0, desaturate(bottom0), gs)
     val darken = when (effect) {
         WeatherEffect.STORM -> 0.35f
         WeatherEffect.RAIN, WeatherEffect.DRIZZLE -> 0.15f
@@ -200,7 +209,7 @@ fun SeasonBackground(
         top = lerp(top, Color.Black, darken)
         bottom = lerp(bottom, Color.Black, darken * 0.7f)
     }
-    if (dark && isDay) {
+    if (dark && isDay && !themed) {
         top = lerp(top, Color.Black, 0.5f)
         bottom = lerp(bottom, Color.Black, 0.5f)
     }
@@ -213,11 +222,11 @@ fun SeasonBackground(
     val shade = lerp(lerp(lit, Color(0xFF55637A), 0.35f), grayTarget, g * 0.6f)
 
     val sunP = ((minutes - rise).toFloat() / (set - rise).coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-    val sunVis = (((x + 15f) / 45f).coerceIn(0f, 1f) * (1f - g * 0.85f)).coerceIn(0f, 1f)
+    val sunVis = if (themed) 0f else (((x + 15f) / 45f).coerceIn(0f, 1f) * (1f - g * 0.85f)).coerceIn(0f, 1f)
     val nightLen = (1440 - set + rise).coerceAtLeast(1)
     val moonQ = (if (minutes >= set) (minutes - set).toFloat() / nightLen else (minutes + 1440 - set).toFloat() / nightLen)
         .coerceIn(0f, 1f)
-    val moonVis = ((1f - dayF) * (1f - g * 0.9f)).coerceIn(0f, 1f)
+    val moonVis = if (themed) 0f else ((1f - dayF) * (1f - g * 0.9f)).coerceIn(0f, 1f)
     val starVis = ((1f - dayF) * (1f - g)).coerceIn(0f, 1f)
     val phase = (epochDay - 10962.76) / 29.530588
     val moonFrac = (phase - floor(phase)).toFloat()
