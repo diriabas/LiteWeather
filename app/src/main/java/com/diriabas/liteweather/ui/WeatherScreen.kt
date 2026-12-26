@@ -2,11 +2,13 @@ package com.diriabas.liteweather.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -65,26 +67,42 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val density = LocalDensity.current
-    val smallPullPx = with(density) { 12.dp.toPx() }
+    val microPullPx = with(density) { 8.dp.toPx() }
     val refreshPullPx = with(density) { 120.dp.toPx() }
-    val pullConnection = remember(smallPullPx, refreshPullPx) {
+    val pullConnection = remember(microPullPx, refreshPullPx) {
         object : NestedScrollConnection {
             var pulled = 0f
+            var fired = false
+            var undone = false
+
+            private fun reset() {
+                pulled = 0f
+                fired = false
+                undone = false
+            }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y > 0f) pulled += available.y
+                if (available.y > 0f) {
+                    pulled += available.y
+                    if (!fired && pulled >= microPullPx) {
+                        fired = true
+                        iconsHidden.value = !iconsHidden.value
+                    }
+                    if (fired && !undone && pulled >= refreshPullPx) {
+                        undone = true
+                        iconsHidden.value = !iconsHidden.value
+                    }
+                }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                val p = pulled
-                pulled = 0f
-                if (p in smallPullPx..refreshPullPx) iconsHidden.value = !iconsHidden.value
+                reset()
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                pulled = 0f
+                reset()
                 return Velocity.Zero
             }
         }
@@ -98,6 +116,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val isDay = state.current?.isDay ?: true
     val theme = state.theme
     val themed = theme != AppTheme.AUTO
+    val glass = theme.glass
     val ru = remember { Locale.forLanguageTag("ru") }
     val timeStr = state.current?.time.orEmpty()
     val today = remember(timeStr) {
@@ -109,9 +128,23 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val shortFmt = remember { DateTimeFormatter.ofPattern("d MMMM", ru) }
     val dim = if (themed) theme.lightText else (dark || !isDay)
     val contentColor = if (dim) Color.White else Color(0xFF0B1B26)
-    val panelColor = if (dim) Color.Black.copy(alpha = 0.40f) else Color.White.copy(alpha = 0.55f)
+    val panelColor = when {
+        glass -> Color.White.copy(alpha = 0.30f)
+        dim -> Color.Black.copy(alpha = 0.40f)
+        else -> Color.White.copy(alpha = 0.55f)
+    }
     val errorColor = if (dim) Color(0xFFFF8A80) else Color(0xFFB00020)
     val panelShape = RoundedCornerShape(20.dp)
+    val panelMod = if (glass) {
+        Modifier
+            .background(
+                Brush.linearGradient(listOf(Color.White.copy(alpha = 0.55f), Color.White.copy(alpha = 0.15f))),
+                panelShape,
+            )
+            .border(1.dp, Color.White.copy(alpha = 0.7f), panelShape)
+    } else {
+        Modifier.background(panelColor, panelShape)
+    }
     val spacing = 12.dp
     val searchButtonSize = 48.dp
     val scroll = rememberScrollState()
@@ -169,8 +202,8 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     } else {
                         AnimatedVisibility(
                             visible = !iconsHidden.value,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut(),
+                            enter = expandVertically(tween(120)) + fadeIn(tween(120)),
+                            exit = shrinkVertically(tween(120)) + fadeOut(tween(120)),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -191,7 +224,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     }
 
                     if (themeOpen && !searchOpen && !iconsHidden.value) {
-                        Column(Modifier.fillMaxWidth().background(panelColor, panelShape).padding(8.dp)) {
+                        Column(Modifier.fillMaxWidth().then(panelMod).padding(8.dp)) {
                             AppTheme.entries.forEach { t ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth()
@@ -216,7 +249,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     }
 
                     if (searchOpen && state.results.isNotEmpty()) {
-                        Column(Modifier.fillMaxWidth().background(panelColor, panelShape).padding(8.dp)) {
+                        Column(Modifier.fillMaxWidth().then(panelMod).padding(8.dp)) {
                             state.results.forEach { city ->
                                 TextButton(
                                     onClick = { vm.select(city); searchOpen = false; query = "" },
@@ -232,12 +265,12 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                     }
 
                     state.error?.let {
-                        Text(it, color = errorColor, modifier = Modifier.background(panelColor, panelShape).padding(12.dp))
+                        Text(it, color = errorColor, modifier = Modifier.then(panelMod).padding(12.dp))
                     }
                     if (state.loading) CircularProgressIndicator(color = contentColor)
 
                     state.current?.let { w ->
-                        Column(Modifier.fillMaxWidth().background(panelColor, panelShape).padding(16.dp)) {
+                        Column(Modifier.fillMaxWidth().then(panelMod).padding(16.dp)) {
                             Text(state.city.name, style = MaterialTheme.typography.headlineMedium)
                             state.city.region?.let { Text(it, style = MaterialTheme.typography.labelLarge) }
                             Text(dateText, style = MaterialTheme.typography.titleMedium)
@@ -254,7 +287,11 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.hourly) { h ->
                                 Card(colors = CardDefaults.cardColors(
-                                    containerColor = if (dim) Color(0xFF1B2733).copy(alpha = 0.80f) else Color.White.copy(alpha = 0.75f),
+                                    containerColor = when {
+                                        glass -> Color.White.copy(alpha = 0.35f)
+                                        dim -> Color(0xFF1B2733).copy(alpha = 0.80f)
+                                        else -> Color.White.copy(alpha = 0.75f)
+                                    },
                                     contentColor = contentColor,
                                 )) {
                                     Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -269,7 +306,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
 
                     if (state.daily.isNotEmpty()) {
                         Column(
-                            Modifier.fillMaxWidth().background(panelColor, panelShape)
+                            Modifier.fillMaxWidth().then(panelMod)
                                 .animateContentSize().clickable { weekOpen = !weekOpen }.padding(16.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
