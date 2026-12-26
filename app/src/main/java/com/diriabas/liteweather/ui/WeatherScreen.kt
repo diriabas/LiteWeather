@@ -219,7 +219,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                             Text(dateText, style = MaterialTheme.typography.titleMedium)
                             Text("${w.temperature.roundToInt()}°", style = MaterialTheme.typography.displayLarge)
                             Text("${WeatherCodes.emoji(w.weatherCode)} ${WeatherCodes.describe(w.weatherCode)}")
-                            Text("Ощущается как ${w.apparent.roundToInt()}° · Ветер ${w.windSpeed.roundToInt()} км/ч")
+                            Text("Ощущается как ${w.apparent.roundToInt()}° · Ветер ${"%.1f".format(w.windSpeed)} м/с")
                             if (w.sunrise.length >= 16 && w.sunset.length >= 16) {
                                 Text("Восход ${w.sunrise.takeLast(5)} · Закат ${w.sunset.takeLast(5)}")
                             }

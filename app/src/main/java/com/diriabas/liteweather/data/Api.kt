@@ -65,6 +65,7 @@ interface WeatherApi {
         @Query("daily") daily: String = "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset",
         @Query("forecast_days") days: Int = 7,
         @Query("timezone") timezone: String = "auto",
+        @Query("wind_speed_unit") windSpeedUnit: String = "ms",
     ): ForecastResponse
 }
 
