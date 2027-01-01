@@ -1,6 +1,7 @@
 package com.diriabas.liteweather.ui
 
 import android.graphics.BitmapFactory
+import android.graphics.Paint
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -37,7 +38,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -62,13 +66,14 @@ import kotlin.math.atan
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.sinh
 import kotlin.math.tan
 
 private const val TILE_DP = 256f
-private const val USER_AGENT = "LiteWeather/0.1.20 (https://github.com/diriabas/LiteWeather)"
+private const val USER_AGENT = "LiteWeather/0.1.21 (https://github.com/diriabas/LiteWeather)"
 private const val GRID_N = 4
 private const val GRID_SIZE = 2 * GRID_N + 1
 private const val STEP_LAT = 0.8
@@ -76,6 +81,7 @@ private const val CELL_DP = 12f
 private const val CACHE_MS = 30L * 60L * 1000L
 private const val FORECAST_HOURS = 25
 private const val START_ZOOM = 6
+private const val FINE = 4
 
 private val http = OkHttpClient()
 
@@ -206,7 +212,34 @@ private fun sample(g: Array<DoubleArray>, fi: Double, fj: Double): Double {
     return a * (1 - ti) + b * ti
 }
 
-private fun isobars(g: Array<DoubleArray>, step: Double, emit: (Double, Double, Double, Double) -> Unit) {
+private fun cubic(p0: Double, p1: Double, p2: Double, p3: Double, t: Double): Double =
+    p1 + 0.5 * t * (p2 - p0 + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + t * (3.0 * (p1 - p2) + p3 - p0)))
+
+private fun smoothGrid(g: Array<DoubleArray>, factor: Int): Array<DoubleArray> {
+    val n = g.size
+    val m = (n - 1) * factor + 1
+    fun at(i: Int, j: Int): Double = g[i.coerceIn(0, n - 1)][j.coerceIn(0, n - 1)]
+    return Array(m) { fi ->
+        val i = fi / factor
+        val ti = (fi % factor).toDouble() / factor
+        DoubleArray(m) { fj ->
+            val j = fj / factor
+            val tj = (fj % factor).toDouble() / factor
+            val rows = DoubleArray(4) { r ->
+                val ii = i - 1 + r
+                cubic(at(ii, j - 1), at(ii, j), at(ii, j + 1), at(ii, j + 2), tj)
+            }
+            cubic(rows[0], rows[1], rows[2], rows[3], ti)
+        }
+    }
+}
+
+private fun isobars(
+    g: Array<DoubleArray>,
+    step: Double,
+    emit: (Int, Double, Double, Double, Double) -> Unit,
+) {
+    val n = g.size
     var mn = Double.MAX_VALUE
     var mx = -Double.MAX_VALUE
     for (row in g) {
@@ -218,8 +251,9 @@ private fun isobars(g: Array<DoubleArray>, step: Double, emit: (Double, Double, 
     var level = ceil(mn / step) * step
     while (level <= mx) {
         val lv = level
-        for (i in 0 until GRID_SIZE - 1) {
-            for (j in 0 until GRID_SIZE - 1) {
+        val lvInt = lv.roundToInt()
+        for (i in 0 until n - 1) {
+            for (j in 0 until n - 1) {
                 val a = g[i][j]
                 val b = g[i][j + 1]
                 val c = g[i + 1][j + 1]
@@ -236,19 +270,19 @@ private fun isobars(g: Array<DoubleArray>, step: Double, emit: (Double, Double, 
                 val e3 = Pair((i + 1).toDouble(), j + tdc)
                 val e4 = Pair(i + tad, j.toDouble())
                 when (idx) {
-                    1, 14 -> emit(e4.first, e4.second, e1.first, e1.second)
-                    2, 13 -> emit(e1.first, e1.second, e2.first, e2.second)
-                    3, 12 -> emit(e4.first, e4.second, e2.first, e2.second)
-                    4, 11 -> emit(e2.first, e2.second, e3.first, e3.second)
-                    6, 9 -> emit(e1.first, e1.second, e3.first, e3.second)
-                    7, 8 -> emit(e3.first, e3.second, e4.first, e4.second)
+                    1, 14 -> emit(lvInt, e4.first, e4.second, e1.first, e1.second)
+                    2, 13 -> emit(lvInt, e1.first, e1.second, e2.first, e2.second)
+                    3, 12 -> emit(lvInt, e4.first, e4.second, e2.first, e2.second)
+                    4, 11 -> emit(lvInt, e2.first, e2.second, e3.first, e3.second)
+                    6, 9 -> emit(lvInt, e1.first, e1.second, e3.first, e3.second)
+                    7, 8 -> emit(lvInt, e3.first, e3.second, e4.first, e4.second)
                     5 -> {
-                        emit(e1.first, e1.second, e2.first, e2.second)
-                        emit(e3.first, e3.second, e4.first, e4.second)
+                        emit(lvInt, e1.first, e1.second, e2.first, e2.second)
+                        emit(lvInt, e3.first, e3.second, e4.first, e4.second)
                     }
                     10 -> {
-                        emit(e4.first, e4.second, e1.first, e1.second)
-                        emit(e2.first, e2.second, e3.first, e3.second)
+                        emit(lvInt, e4.first, e4.second, e1.first, e1.second)
+                        emit(lvInt, e2.first, e2.second, e3.first, e3.second)
                     }
                 }
             }
@@ -283,6 +317,27 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
     var playing by remember { mutableStateOf(false) }
     var tileFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val textPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.parseColor("#263238")
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+    }
+    val haloPaint = remember(density) {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.WHITE
+            textSize = 11f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+            style = Paint.Style.STROKE
+            strokeWidth = 3f * density
+        }
+    }
 
     LaunchedEffect(latitude, longitude) {
         try {
@@ -339,6 +394,9 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
     val f = forecast
     val maxK = if (f != null) (f.times.size - 1).coerceAtLeast(1) else 1
     val k = hour.roundToInt().coerceIn(0, maxK)
+    val fine = remember(f, k) {
+        if (f != null) smoothGrid(gridAt(f.pressure, k), FINE) else null
+    }
     val summary = if (f == null) {
         errorText ?: "Загрузка прогноза..."
     } else {
@@ -407,7 +465,6 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
                 val kk = hour.roundToInt().coerceIn(0, (data.times.size - 1).coerceAtLeast(1))
                 val cloudG = gridAt(data.cloud, kk)
                 val precG = gridAt(data.precip, kk)
-                val presG = gridAt(data.pressure, kk)
                 val cell = CELL_DP * density
                 val w = this.size.width
                 val h = this.size.height
@@ -449,17 +506,48 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
                     py += cell
                 }
 
-                isobars(presG, 4.0) { fi1, fj1, fi2, fj2 ->
-                    val lat1 = data.baseLat + (fi1 - GRID_N) * STEP_LAT
-                    val lon1 = data.baseLon + (fj1 - GRID_N) * data.stepLon
-                    val lat2 = data.baseLat + (fi2 - GRID_N) * STEP_LAT
-                    val lon2 = data.baseLon + (fj2 - GRID_N) * data.stepLon
-                    drawLine(
-                        color = isobarColor.copy(alpha = 0.8f),
-                        start = Offset(sx(lonToN(lon1)), sy(latToN(lat1))),
-                        end = Offset(sx(lonToN(lon2)), sy(latToN(lat2))),
-                        strokeWidth = 1.5f * density,
-                    )
+                val fineGrid = fine
+                if (fineGrid != null) {
+                    val labels = ArrayList<FloatArray>()
+                    val counters = HashMap<Int, Int>()
+                    val minDist = 170f * density
+                    val margin = 24f * density
+                    isobars(fineGrid, 4.0) { lvl, fi1, fj1, fi2, fj2 ->
+                        val lat1 = data.baseLat + (fi1 / FINE - GRID_N) * STEP_LAT
+                        val lon1 = data.baseLon + (fj1 / FINE - GRID_N) * data.stepLon
+                        val lat2 = data.baseLat + (fi2 / FINE - GRID_N) * STEP_LAT
+                        val lon2 = data.baseLon + (fj2 / FINE - GRID_N) * data.stepLon
+                        val x1p = sx(lonToN(lon1))
+                        val y1p = sy(latToN(lat1))
+                        val x2p = sx(lonToN(lon2))
+                        val y2p = sy(latToN(lat2))
+                        drawLine(
+                            color = isobarColor.copy(alpha = 0.85f),
+                            start = Offset(x1p, y1p),
+                            end = Offset(x2p, y2p),
+                            strokeWidth = 1.5f * density,
+                            cap = StrokeCap.Round,
+                        )
+                        val cnt = (counters[lvl] ?: 0) + 1
+                        counters[lvl] = cnt
+                        if (cnt % 14 == 7) {
+                            val lx = (x1p + x2p) / 2f
+                            val ly = (y1p + y2p) / 2f
+                            if (lx > margin && lx < w - margin && ly > margin && ly < h - margin &&
+                                labels.none { hypot((it[0] - lx).toDouble(), (it[1] - ly).toDouble()) < minDist }
+                            ) {
+                                labels.add(floatArrayOf(lx, ly, lvl.toFloat()))
+                            }
+                        }
+                    }
+                    drawIntoCanvas { canvas ->
+                        for (l in labels) {
+                            val text = l[2].roundToInt().toString()
+                            val ty = l[1] + textPaint.textSize / 3f
+                            canvas.nativeCanvas.drawText(text, l[0], ty, haloPaint)
+                            canvas.nativeCanvas.drawText(text, l[0], ty, textPaint)
+                        }
+                    }
                 }
             }
 
@@ -523,7 +611,7 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
                 LegendItem(Color(0xFF6A1B9A), "оч. сильн.", textColor)
                 LegendItem(Color(0xFF80DEEA), "снег", textColor)
                 LegendItem(Color(0xFFE91E63), "гроза", textColor)
-                LegendItem(isobarColor, "изобары", textColor)
+                LegendItem(isobarColor, "изобары (гПа)", textColor)
             }
         }
 
