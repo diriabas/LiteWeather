@@ -39,6 +39,15 @@ import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private val windNames = listOf("С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ")
+private val windArrows = listOf("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
+
+private fun windDirText(deg: Double): String {
+    val from = ((deg + 22.5) / 45.0).toInt() % 8
+    val toward = ((((deg + 180.0) % 360.0) + 22.5) / 45.0).toInt() % 8
+    return "${windNames[from]} ${windArrows[toward]}"
+}
+
 private fun dayLabel(date: LocalDate, today: LocalDate, ru: Locale): String = when (date) {
     today -> "Сегодня"
     today.plusDays(1) -> "Завтра"
@@ -52,6 +61,7 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     var searchOpen by remember { mutableStateOf(false) }
     var themeOpen by remember { mutableStateOf(false) }
     var weekOpen by remember { mutableStateOf(false) }
+    var mapOpen by remember { mutableStateOf(false) }
     val iconsHidden = remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val dark = isSystemInDarkTheme()
@@ -155,6 +165,11 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(
+                                onClick = { mapOpen = true; themeOpen = false },
+                                modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
+                            ) { Text("🌧") }
+                            Spacer(Modifier.width(8.dp))
+                            IconButton(
                                 onClick = { themeOpen = !themeOpen },
                                 modifier = Modifier.size(searchButtonSize).background(panelColor, CircleShape),
                             ) { Text("🎨") }
@@ -219,7 +234,9 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                             Text(dateText, style = MaterialTheme.typography.titleMedium)
                             Text("${w.temperature.roundToInt()}°", style = MaterialTheme.typography.displayLarge)
                             Text("${WeatherCodes.emoji(w.weatherCode)} ${WeatherCodes.describe(w.weatherCode)}")
-                            Text("Ощущается как ${w.apparent.roundToInt()}° · Ветер ${"%.1f".format(w.windSpeed)} м/с")
+                            Text("Ощущается как ${w.apparent.roundToInt()}°")
+                            Text("Ветер ${"%.1f".format(w.windSpeed)} м/с · ${windDirText(state.windDirection)}")
+                            Text("Влажность ${state.humidity}%")
                             if (w.sunrise.length >= 16 && w.sunset.length >= 16) {
                                 Text("Восход ${w.sunrise.takeLast(5)} · Закат ${w.sunset.takeLast(5)}")
                             }
@@ -314,6 +331,14 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                 color = contentColor,
                 modifier = Modifier.align(Alignment.BottomCenter).systemBarsPadding().padding(8.dp)
                     .background(panelColor, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+
+        if (mapOpen) {
+            PrecipMapScreen(
+                latitude = state.city.latitude,
+                longitude = state.city.longitude,
+                onClose = { mapOpen = false },
             )
         }
     }

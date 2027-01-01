@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 val DEFAULT_CITY = City("Amsterdam", "Нидерланды", 52.37, 4.89)
 
@@ -29,6 +30,8 @@ private const val AUTO_REFRESH_MS = 30_000L
 data class WeatherUiState(
     val city: City = DEFAULT_CITY,
     val current: CurrentWeather? = null,
+    val windDirection: Double = 0.0,
+    val humidity: Int = 0,
     val hourly: List<HourlyPoint> = emptyList(),
     val daily: List<DailyPoint> = emptyList(),
     val results: List<City> = emptyList(),
@@ -136,6 +139,8 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
                             sunrise = r.daily.sunrise.getOrElse(0) { "" },
                             sunset = r.daily.sunset.getOrElse(0) { "" },
                         ),
+                        windDirection = r.current.windDirection,
+                        humidity = r.current.humidity.roundToInt(),
                         hourly = hourly,
                         daily = daily,
                         loading = false,

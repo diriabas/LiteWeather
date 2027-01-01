@@ -20,6 +20,8 @@ data class CurrentDto(
     @SerialName("weather_code") val weatherCode: Int,
     @SerialName("wind_speed_10m") val windSpeed: Double,
     @SerialName("is_day") val isDay: Int = 1,
+    @SerialName("relative_humidity_2m") val humidity: Double = 0.0,
+    @SerialName("wind_direction_10m") val windDirection: Double = 0.0,
 )
 
 @Serializable
@@ -60,7 +62,7 @@ interface WeatherApi {
     suspend fun forecast(
         @Query("latitude") latitude: Double,
         @Query("longitude") longitude: Double,
-        @Query("current") current: String = "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day",
+        @Query("current") current: String = "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,relative_humidity_2m,wind_direction_10m",
         @Query("hourly") hourly: String = "temperature_2m,weather_code",
         @Query("daily") daily: String = "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset",
         @Query("forecast_days") days: Int = 7,
