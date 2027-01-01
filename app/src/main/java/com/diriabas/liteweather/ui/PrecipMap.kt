@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -65,13 +68,14 @@ import kotlin.math.sinh
 import kotlin.math.tan
 
 private const val TILE_DP = 256f
-private const val USER_AGENT = "LiteWeather/0.1.19 (https://github.com/diriabas/LiteWeather)"
+private const val USER_AGENT = "LiteWeather/0.1.20 (https://github.com/diriabas/LiteWeather)"
 private const val GRID_N = 4
 private const val GRID_SIZE = 2 * GRID_N + 1
 private const val STEP_LAT = 0.8
 private const val CELL_DP = 12f
 private const val CACHE_MS = 30L * 60L * 1000L
 private const val FORECAST_HOURS = 25
+private const val START_ZOOM = 6
 
 private val http = OkHttpClient()
 
@@ -255,10 +259,10 @@ private fun isobars(g: Array<DoubleArray>, step: Double, emit: (Double, Double, 
 
 @Composable
 private fun LegendItem(color: Color, name: String, textColor: Color) {
-    Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
-    Spacer(Modifier.width(3.dp))
-    Text(name, color = textColor, fontSize = 11.sp)
-    Spacer(Modifier.width(7.dp))
+    Box(Modifier.size(7.dp).background(color, RoundedCornerShape(2.dp)))
+    Spacer(Modifier.width(2.dp))
+    Text(name, color = textColor, fontSize = 9.sp, maxLines = 1, softWrap = false)
+    Spacer(Modifier.width(6.dp))
 }
 
 @Composable
@@ -266,7 +270,7 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val density = LocalDensity.current.density
     val tilePx = TILE_DP * density
-    var zoom by remember { mutableStateOf(6) }
+    var zoom by remember { mutableStateOf(START_ZOOM) }
     var cx by remember { mutableStateOf(lonToN(longitude)) }
     var cy by remember { mutableStateOf(latToN(latitude)) }
     var zoomAcc by remember { mutableStateOf(1f) }
@@ -335,18 +339,14 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
     val f = forecast
     val maxK = if (f != null) (f.times.size - 1).coerceAtLeast(1) else 1
     val k = hour.roundToInt().coerceIn(0, maxK)
-    val label = if (f == null) {
+    val summary = if (f == null) {
         errorText ?: "Загрузка прогноза..."
     } else {
         val t = f.times.getOrElse(k) { "" }
         val nextDay = if (t.take(10) != f.times.first().take(10)) " (завтра)" else ""
-        (if (k == 0) "Сейчас " else "+$k ч · ") + t.takeLast(5) + nextDay
-    }
-    val pressureText = if (f != null) {
         val p = f.pressure[GRID_N * GRID_SIZE + GRID_N].getOrElse(k) { 0.0 }
-        "Давление в городе " + p.roundToInt() + " гПа · линии через 4 гПа"
-    } else {
-        null
+        (if (k == 0) "Сейчас " else "+$k ч · ") + t.takeLast(5) + nextDay +
+            " · " + p.roundToInt() + " гПа"
     }
     val textColor = Color(0xFF0B1B26)
     val isobarColor = Color(0xFF37474F)
@@ -475,52 +475,55 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
                 .align(Alignment.TopStart)
                 .padding(start = 8.dp, top = 8.dp, end = 64.dp)
                 .fillMaxWidth()
-                .background(Color.White.copy(alpha = 0.95f), RoundedCornerShape(14.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .background(Color.White.copy(alpha = 0.92f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = { playing = !playing },
                     enabled = f != null,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(32.dp)
                         .background(Color(0xFFE3EAF2), CircleShape),
                 ) {
-                    Text(if (playing) "⏸" else "▶", color = textColor)
+                    Text(if (playing) "⏸" else "▶", color = textColor, fontSize = 13.sp)
                 }
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(label, color = textColor)
-                    if (pressureText != null) {
-                        Text(pressureText, color = textColor, fontSize = 11.sp)
-                    }
+                Spacer(Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        summary,
+                        color = textColor,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Slider(
+                        value = hour.coerceIn(0f, maxK.toFloat()),
+                        onValueChange = {
+                            hour = it.roundToInt().toFloat()
+                            playing = false
+                        },
+                        valueRange = 0f..maxK.toFloat(),
+                        enabled = f != null,
+                        modifier = Modifier.fillMaxWidth().height(24.dp),
+                    )
                 }
             }
             if (tileFailed && tiles.isEmpty()) {
-                Text("Основа карты не загружается", color = Color(0xFFB00020), fontSize = 12.sp)
+                Text("Основа карты не загружается", color = Color(0xFFB00020), fontSize = 10.sp)
             }
-            Slider(
-                value = hour.coerceIn(0f, maxK.toFloat()),
-                onValueChange = {
-                    hour = it
-                    playing = false
-                },
-                valueRange = 0f..maxK.toFloat(),
-                steps = (maxK - 1).coerceAtLeast(0),
-                enabled = f != null,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 LegendItem(Color(0xFF8FA3B8), "облака", textColor)
-                LegendItem(Color(0xFF81D4FA), "слабые", textColor)
+                LegendItem(Color(0xFF81D4FA), "слаб.", textColor)
                 LegendItem(Color(0xFF29B6F6), "умер.", textColor)
-                LegendItem(Color(0xFF1565C0), "сильные", textColor)
-                LegendItem(Color(0xFF6A1B9A), "оч. сильные", textColor)
-            }
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+                LegendItem(Color(0xFF1565C0), "сильн.", textColor)
+                LegendItem(Color(0xFF6A1B9A), "оч. сильн.", textColor)
                 LegendItem(Color(0xFF80DEEA), "снег", textColor)
                 LegendItem(Color(0xFFE91E63), "гроза", textColor)
-                LegendItem(isobarColor, "изобары (давление)", textColor)
+                LegendItem(isobarColor, "изобары", textColor)
             }
         }
 
@@ -534,6 +537,23 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
                 .background(Color.White.copy(alpha = 0.95f), CircleShape),
         ) {
             Text("✕", color = Color.Black)
+        }
+
+        IconButton(
+            onClick = {
+                cx = lonToN(longitude)
+                cy = latToN(latitude)
+                zoom = START_ZOOM
+                zoomAcc = 1f
+            },
+            modifier = Modifier
+                .systemBarsPadding()
+                .align(Alignment.TopEnd)
+                .padding(top = 60.dp, end = 12.dp)
+                .size(36.dp)
+                .background(Color.White.copy(alpha = 0.95f), CircleShape),
+        ) {
+            Text("⌖", color = Color.Black, fontSize = 18.sp)
         }
 
         Text(
