@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -53,22 +55,38 @@ import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlin.math.sinh
 import kotlin.math.tan
 
 private const val TILE_DP = 256f
-private const val USER_AGENT = "LiteWeather/0.1.18 (https://github.com/diriabas/LiteWeather)"
-private const val GRID_N = 3
-private const val STEP_LAT = 0.25
+private const val USER_AGENT = "LiteWeather/0.1.19 (https://github.com/diriabas/LiteWeather)"
+private const val GRID_N = 4
+private const val GRID_SIZE = 2 * GRID_N + 1
+private const val STEP_LAT = 0.8
+private const val CELL_DP = 12f
+private const val CACHE_MS = 30L * 60L * 1000L
+private const val FORECAST_HOURS = 25
 
 private val http = OkHttpClient()
 
-private class Cell(val lat: Double, val lon: Double, val precip: List<Double>, val code: List<Int>)
+private class Forecast(
+    val times: List<String>,
+    val baseLat: Double,
+    val baseLon: Double,
+    val stepLon: Double,
+    val precip: List<DoubleArray>,
+    val cloud: List<DoubleArray>,
+    val pressure: List<DoubleArray>,
+    val code: List<IntArray>,
+)
 
-private class Forecast(val times: List<String>, val cells: List<Cell>, val stepLon: Double)
+private val forecastCache = HashMap<String, Pair<Long, Forecast>>()
 
 private fun lonToN(lon: Double): Double = (lon + 180.0) / 360.0
 
@@ -83,7 +101,7 @@ private fun precipColor(mm: Double, code: Int): Color? {
     val snow = (code in 71..77) || code == 85 || code == 86
     return if (snow) {
         when {
-            mm < 0.5 -> Color(0xFFE0F7FA)
+            mm < 0.5 -> Color(0xFFB2EBF2)
             mm < 2.0 -> Color(0xFF80DEEA)
             mm < 5.0 -> Color(0xFF26C6DA)
             else -> Color(0xFF00838F)
@@ -112,7 +130,8 @@ private fun fetchForecast(lat: Double, lon: Double): Forecast {
     val lonParam = lons.joinToString(",") { String.format(Locale.US, "%.3f", it) }
     val url = "https://api.open-meteo.com/v1/forecast?latitude=" + latParam +
         "&longitude=" + lonParam +
-        "&hourly=precipitation,weather_code&forecast_hours=4&timezone=auto"
+        "&hourly=precipitation,cloud_cover,pressure_msl,weather_code" +
+        "&forecast_hours=" + FORECAST_HOURS + "&timezone=auto"
     val request = Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
     val body = http.newCall(request).execute().use { r ->
         if (!r.isSuccessful) throw IllegalStateException("HTTP " + r.code)
@@ -121,23 +140,38 @@ private fun fetchForecast(lat: Double, lon: Double): Forecast {
     val trimmed = body.trim()
     val arr = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONArray().put(JSONObject(trimmed))
     var times: List<String> = emptyList()
-    val cells = ArrayList<Cell>()
+    val precip = ArrayList<DoubleArray>()
+    val cloud = ArrayList<DoubleArray>()
+    val pressure = ArrayList<DoubleArray>()
+    val code = ArrayList<IntArray>()
     for (idx in 0 until arr.length()) {
         val hourly = arr.getJSONObject(idx).getJSONObject("hourly")
         val t = hourly.getJSONArray("time")
         val p = hourly.getJSONArray("precipitation")
-        val c = hourly.getJSONArray("weather_code")
+        val c = hourly.getJSONArray("cloud_cover")
+        val pr = hourly.getJSONArray("pressure_msl")
+        val wc = hourly.getJSONArray("weather_code")
         if (idx == 0) times = List(t.length()) { t.getString(it) }
-        cells.add(
-            Cell(
-                lat = lats[idx],
-                lon = lons[idx],
-                precip = List(p.length()) { p.optDouble(it, 0.0) },
-                code = List(c.length()) { c.optInt(it, 0) },
-            ),
-        )
+        precip.add(DoubleArray(p.length()) { p.optDouble(it, 0.0) })
+        cloud.add(DoubleArray(c.length()) { c.optDouble(it, 0.0) })
+        pressure.add(DoubleArray(pr.length()) { pr.optDouble(it, 1013.0) })
+        code.add(IntArray(wc.length()) { wc.optInt(it, 0) })
     }
-    return Forecast(times, cells, stepLon)
+    if (precip.size != GRID_SIZE * GRID_SIZE) throw IllegalStateException("grid")
+    return Forecast(times, lat, lon, stepLon, precip, cloud, pressure, code)
+}
+
+private fun loadForecast(lat: Double, lon: Double): Forecast {
+    val key = String.format(Locale.US, "%.2f,%.2f", lat, lon)
+    synchronized(forecastCache) {
+        val hit = forecastCache[key]
+        if (hit != null && System.currentTimeMillis() - hit.first < CACHE_MS) return hit.second
+    }
+    val f = fetchForecast(lat, lon)
+    synchronized(forecastCache) {
+        forecastCache[key] = Pair(System.currentTimeMillis(), f)
+    }
+    return f
 }
 
 private fun fetchTile(z: Int, x: Int, y: Int): ImageBitmap? = runCatching {
@@ -155,12 +189,84 @@ private fun fetchTile(z: Int, x: Int, y: Int): ImageBitmap? = runCatching {
     }
 }.getOrNull()
 
+private fun gridAt(src: List<DoubleArray>, k: Int): Array<DoubleArray> =
+    Array(GRID_SIZE) { i -> DoubleArray(GRID_SIZE) { j -> src[i * GRID_SIZE + j].getOrElse(k) { 0.0 } } }
+
+private fun sample(g: Array<DoubleArray>, fi: Double, fj: Double): Double {
+    val i0 = floor(fi).toInt().coerceIn(0, GRID_SIZE - 2)
+    val j0 = floor(fj).toInt().coerceIn(0, GRID_SIZE - 2)
+    val ti = fi - i0
+    val tj = fj - j0
+    val a = g[i0][j0] * (1 - tj) + g[i0][j0 + 1] * tj
+    val b = g[i0 + 1][j0] * (1 - tj) + g[i0 + 1][j0 + 1] * tj
+    return a * (1 - ti) + b * ti
+}
+
+private fun isobars(g: Array<DoubleArray>, step: Double, emit: (Double, Double, Double, Double) -> Unit) {
+    var mn = Double.MAX_VALUE
+    var mx = -Double.MAX_VALUE
+    for (row in g) {
+        for (v in row) {
+            if (v < mn) mn = v
+            if (v > mx) mx = v
+        }
+    }
+    var level = ceil(mn / step) * step
+    while (level <= mx) {
+        val lv = level
+        for (i in 0 until GRID_SIZE - 1) {
+            for (j in 0 until GRID_SIZE - 1) {
+                val a = g[i][j]
+                val b = g[i][j + 1]
+                val c = g[i + 1][j + 1]
+                val d = g[i + 1][j]
+                val idx = (if (a > lv) 1 else 0) or (if (b > lv) 2 else 0) or
+                    (if (c > lv) 4 else 0) or (if (d > lv) 8 else 0)
+                if (idx == 0 || idx == 15) continue
+                val tab = (lv - a) / (b - a)
+                val tbc = (lv - b) / (c - b)
+                val tdc = (lv - d) / (c - d)
+                val tad = (lv - a) / (d - a)
+                val e1 = Pair(i.toDouble(), j + tab)
+                val e2 = Pair(i + tbc, (j + 1).toDouble())
+                val e3 = Pair((i + 1).toDouble(), j + tdc)
+                val e4 = Pair(i + tad, j.toDouble())
+                when (idx) {
+                    1, 14 -> emit(e4.first, e4.second, e1.first, e1.second)
+                    2, 13 -> emit(e1.first, e1.second, e2.first, e2.second)
+                    3, 12 -> emit(e4.first, e4.second, e2.first, e2.second)
+                    4, 11 -> emit(e2.first, e2.second, e3.first, e3.second)
+                    6, 9 -> emit(e1.first, e1.second, e3.first, e3.second)
+                    7, 8 -> emit(e3.first, e3.second, e4.first, e4.second)
+                    5 -> {
+                        emit(e1.first, e1.second, e2.first, e2.second)
+                        emit(e3.first, e3.second, e4.first, e4.second)
+                    }
+                    10 -> {
+                        emit(e4.first, e4.second, e1.first, e1.second)
+                        emit(e2.first, e2.second, e3.first, e3.second)
+                    }
+                }
+            }
+        }
+        level += step
+    }
+}
+
+@Composable
+private fun LegendItem(color: Color, name: String, textColor: Color) {
+    Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
+    Spacer(Modifier.width(3.dp))
+    Text(name, color = textColor, fontSize = 11.sp)
+    Spacer(Modifier.width(7.dp))
+}
+
 @Composable
 fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val density = LocalDensity.current.density
     val tilePx = TILE_DP * density
-    var zoom by remember { mutableStateOf(8) }
+    var zoom by remember { mutableStateOf(6) }
     var cx by remember { mutableStateOf(lonToN(longitude)) }
     var cy by remember { mutableStateOf(latToN(latitude)) }
     var zoomAcc by remember { mutableStateOf(1f) }
@@ -170,16 +276,28 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
     var forecast by remember { mutableStateOf<Forecast?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var hour by remember { mutableStateOf(0f) }
+    var playing by remember { mutableStateOf(false) }
     var tileFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(latitude, longitude) {
         try {
-            forecast = withContext(Dispatchers.IO) { fetchForecast(latitude, longitude) }
+            forecast = withContext(Dispatchers.IO) { loadForecast(latitude, longitude) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             errorText = "Не удалось загрузить прогноз"
+        }
+    }
+
+    LaunchedEffect(playing, forecast) {
+        val data = forecast ?: return@LaunchedEffect
+        if (!playing) return@LaunchedEffect
+        val maxK = (data.times.size - 1).coerceAtLeast(1)
+        while (true) {
+            delay(700)
+            val cur = hour.roundToInt()
+            hour = if (cur >= maxK) 0f else (cur + 1).toFloat()
         }
     }
 
@@ -215,18 +333,23 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
     }
 
     val f = forecast
-    val k = if (f != null) hour.roundToInt().coerceIn(0, (f.times.size - 1).coerceAtLeast(0)) else 0
-    val any = f != null && f.cells.any {
-        precipColor(it.precip.getOrElse(k) { 0.0 }, it.code.getOrElse(k) { 0 }) != null
-    }
+    val maxK = if (f != null) (f.times.size - 1).coerceAtLeast(1) else 1
+    val k = hour.roundToInt().coerceIn(0, maxK)
     val label = if (f == null) {
         errorText ?: "Загрузка прогноза..."
     } else {
-        "Прогноз на " + f.times.getOrElse(k) { "" }.takeLast(5) +
-            (if (k == 0) " (сейчас)" else " (+$k ч)") +
-            (if (any) "" else " · осадков не ожидается")
+        val t = f.times.getOrElse(k) { "" }
+        val nextDay = if (t.take(10) != f.times.first().take(10)) " (завтра)" else ""
+        (if (k == 0) "Сейчас " else "+$k ч · ") + t.takeLast(5) + nextDay
+    }
+    val pressureText = if (f != null) {
+        val p = f.pressure[GRID_N * GRID_SIZE + GRID_N].getOrElse(k) { 0.0 }
+        "Давление в городе " + p.roundToInt() + " гПа · линии через 4 гПа"
+    } else {
+        null
     }
     val textColor = Color(0xFF0B1B26)
+    val isobarColor = Color(0xFF37474F)
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFFDDE3EA))) {
         Canvas(
@@ -242,7 +365,7 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
                         if (zoomAcc > 1.6f && zoom < 10) {
                             zoom += 1
                             zoomAcc = 1f
-                        } else if (zoomAcc < 0.625f && zoom > 5) {
+                        } else if (zoomAcc < 0.625f && zoom > 4) {
                             zoom -= 1
                             zoomAcc = 1f
                         }
@@ -281,17 +404,61 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
 
             val data = forecast
             if (data != null) {
-                val kk = hour.roundToInt().coerceIn(0, (data.times.size - 1).coerceAtLeast(0))
-                for (c in data.cells) {
-                    val col = precipColor(c.precip.getOrElse(kk) { 0.0 }, c.code.getOrElse(kk) { 0 }) ?: continue
-                    val xl = sx(lonToN(c.lon - data.stepLon / 2.0))
-                    val xr = sx(lonToN(c.lon + data.stepLon / 2.0))
-                    val yt = sy(latToN(c.lat + STEP_LAT / 2.0))
-                    val yb = sy(latToN(c.lat - STEP_LAT / 2.0))
-                    drawRect(
-                        color = col.copy(alpha = 0.55f),
-                        topLeft = Offset(xl, yt),
-                        size = Size(xr - xl, yb - yt),
+                val kk = hour.roundToInt().coerceIn(0, (data.times.size - 1).coerceAtLeast(1))
+                val cloudG = gridAt(data.cloud, kk)
+                val precG = gridAt(data.precip, kk)
+                val presG = gridAt(data.pressure, kk)
+                val cell = CELL_DP * density
+                val w = this.size.width
+                val h = this.size.height
+                val cloudBase = Color(0xFF8FA3B8)
+                var py = 0f
+                while (py < h) {
+                    var px = 0f
+                    while (px < w) {
+                        val nx = (left + px + cell / 2.0) / world
+                        val ny = (top + py + cell / 2.0) / world
+                        val lon = nx * 360.0 - 180.0
+                        val lat = Math.toDegrees(atan(sinh(PI * (1.0 - 2.0 * ny))))
+                        val fi = (lat - data.baseLat) / STEP_LAT + GRID_N
+                        val fj = (lon - data.baseLon) / data.stepLon + GRID_N
+                        if (fi >= 0.0 && fi <= (GRID_SIZE - 1).toDouble() && fj >= 0.0 && fj <= (GRID_SIZE - 1).toDouble()) {
+                            val cl = sample(cloudG, fi, fj).coerceIn(0.0, 100.0)
+                            if (cl > 5.0) {
+                                drawRect(
+                                    color = cloudBase.copy(alpha = (cl / 100.0 * 0.5).toFloat()),
+                                    topLeft = Offset(px, py),
+                                    size = Size(cell + 1f, cell + 1f),
+                                )
+                            }
+                            val mm = sample(precG, fi, fj)
+                            val ci = fi.roundToInt().coerceIn(0, GRID_SIZE - 1)
+                            val cj = fj.roundToInt().coerceIn(0, GRID_SIZE - 1)
+                            val wc = data.code[ci * GRID_SIZE + cj].getOrElse(kk) { 0 }
+                            val pc = precipColor(mm, wc)
+                            if (pc != null) {
+                                drawRect(
+                                    color = pc.copy(alpha = 0.7f),
+                                    topLeft = Offset(px, py),
+                                    size = Size(cell + 1f, cell + 1f),
+                                )
+                            }
+                        }
+                        px += cell
+                    }
+                    py += cell
+                }
+
+                isobars(presG, 4.0) { fi1, fj1, fi2, fj2 ->
+                    val lat1 = data.baseLat + (fi1 - GRID_N) * STEP_LAT
+                    val lon1 = data.baseLon + (fj1 - GRID_N) * data.stepLon
+                    val lat2 = data.baseLat + (fi2 - GRID_N) * STEP_LAT
+                    val lon2 = data.baseLon + (fj2 - GRID_N) * data.stepLon
+                    drawLine(
+                        color = isobarColor.copy(alpha = 0.8f),
+                        start = Offset(sx(lonToN(lon1)), sy(latToN(lat1))),
+                        end = Offset(sx(lonToN(lon2)), sy(latToN(lat2))),
+                        strokeWidth = 1.5f * density,
                     )
                 }
             }
@@ -311,32 +478,49 @@ fun PrecipMapScreen(latitude: Double, longitude: Double, onClose: () -> Unit) {
                 .background(Color.White.copy(alpha = 0.95f), RoundedCornerShape(14.dp))
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            Text(label, color = textColor)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = { playing = !playing },
+                    enabled = f != null,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(Color(0xFFE3EAF2), CircleShape),
+                ) {
+                    Text(if (playing) "⏸" else "▶", color = textColor)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(label, color = textColor)
+                    if (pressureText != null) {
+                        Text(pressureText, color = textColor, fontSize = 11.sp)
+                    }
+                }
+            }
             if (tileFailed && tiles.isEmpty()) {
                 Text("Основа карты не загружается", color = Color(0xFFB00020), fontSize = 12.sp)
             }
             Slider(
-                value = hour,
-                onValueChange = { hour = it },
-                valueRange = 0f..3f,
-                steps = 2,
+                value = hour.coerceIn(0f, maxK.toFloat()),
+                onValueChange = {
+                    hour = it
+                    playing = false
+                },
+                valueRange = 0f..maxK.toFloat(),
+                steps = (maxK - 1).coerceAtLeast(0),
                 enabled = f != null,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val legend = listOf(
-                    Color(0xFF81D4FA) to "слабые",
-                    Color(0xFF29B6F6) to "умер.",
-                    Color(0xFF1565C0) to "сильные",
-                    Color(0xFF6A1B9A) to "оч. сильные",
-                    Color(0xFF80DEEA) to "снег",
-                    Color(0xFFE91E63) to "гроза",
-                )
-                legend.forEach { (color, name) ->
-                    Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
-                    Spacer(Modifier.width(3.dp))
-                    Text(name, color = textColor, fontSize = 11.sp)
-                    Spacer(Modifier.width(7.dp))
-                }
+                LegendItem(Color(0xFF8FA3B8), "облака", textColor)
+                LegendItem(Color(0xFF81D4FA), "слабые", textColor)
+                LegendItem(Color(0xFF29B6F6), "умер.", textColor)
+                LegendItem(Color(0xFF1565C0), "сильные", textColor)
+                LegendItem(Color(0xFF6A1B9A), "оч. сильные", textColor)
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LegendItem(Color(0xFF80DEEA), "снег", textColor)
+                LegendItem(Color(0xFFE91E63), "гроза", textColor)
+                LegendItem(isobarColor, "изобары (давление)", textColor)
             }
         }
 
