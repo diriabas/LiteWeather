@@ -107,6 +107,12 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
     val spacing = 12.dp
     val searchButtonSize = 48.dp
     val scroll = rememberScrollState()
+    val currentCode = state.current?.weatherCode
+    val stormText: String? = when {
+        currentCode != null && currentCode >= 95 -> "⚡ Сейчас гроза"
+        else -> state.hourly.take(4).firstOrNull { it.weatherCode >= 95 }
+            ?.let { "⚡ Гроза ожидается около ${it.time.takeLast(5)}" }
+    }
 
     LaunchedEffect(searchOpen) {
         if (searchOpen) focusRequester.requestFocus()
@@ -226,6 +232,17 @@ fun WeatherScreen(vm: WeatherViewModel = viewModel()) {
                         Text(it, color = errorColor, modifier = Modifier.then(panelMod).padding(12.dp))
                     }
                     if (state.loading) CircularProgressIndicator(color = contentColor)
+
+                    stormText?.let {
+                        Text(
+                            text = it,
+                            color = Color(0xFF1B1B1B),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.fillMaxWidth()
+                                .background(Color(0xFFFFC107).copy(alpha = 0.95f), panelShape)
+                                .padding(14.dp),
+                        )
+                    }
 
                     state.current?.let { w ->
                         Column(Modifier.fillMaxWidth().then(panelMod).padding(16.dp)) {
